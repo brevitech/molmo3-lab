@@ -25,7 +25,7 @@ cd molmo3-lab
 2. Click **Models & Checksums** → **Download from HF** (`Molmo3-4B MLX 4-bit`) → **Load Model**.
 3. Next time you run `./scripts/run.sh`, it loads automatically. Toggle **Offline Lock: ON** for air-gapped use.
 
-### Ubuntu / Linux *(not yet live-tested)*
+### Ubuntu / Linux
 
 ```bash
 sudo apt update && sudo apt install -y git cmake build-essential curl
@@ -36,7 +36,7 @@ cd molmo3-lab
 ./scripts/run.sh
 ```
 
-### Windows 10 / 11 *(not yet live-tested)*
+### Windows 10 / 11
 
 ```powershell
 git clone https://github.com/brevitech/molmo3-lab.git
