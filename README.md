@@ -1,6 +1,31 @@
-# MOLMO3 LAB
+<div align="center">
+  <a href="https://github.com/allenai/molmo3">
+    <img src="https://raw.githubusercontent.com/allenai/molmo3/main/assets/molmo-3-lockup-pink.png" alt="Molmo 3 Logo (Allen Institute for AI)" width="560" />
+  </a>
+  <h1>MOLMO3 LAB</h1>
+  <p><em>Molmo 3 logo and base model by <a href="https://allenai.org/">Allen Institute for AI (Ai2)</a></em></p>
+</div>
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+<p align="center">
+  <a href="LICENSE">
+    <img alt="License Apache-2.0" src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" />
+  </a>
+  <a href="https://allenai.org/blog/molmo3">
+    <img alt="Ai2 Molmo3 Blog" src="https://img.shields.io/badge/Molmo3-blog-F0529C" />
+  </a>
+  <a href="https://allenai.org/papers/molmo3">
+    <img alt="Ai2 Technical Report" src="https://img.shields.io/badge/paper-technical%20report-blue" />
+  </a>
+  <a href="https://huggingface.co/allenai/Molmo3-4B">
+    <img alt="Ai2 HF Model" src="https://img.shields.io/badge/%F0%9F%A4%97%20allenai-Molmo3--4B-yellow" />
+  </a>
+  <a href="https://huggingface.co/brevitech/molmo3-4b-mlx-4bit">
+    <img alt="Brevitech MLX 4-bit" src="https://img.shields.io/badge/%F0%9F%A4%97%20brevitech-MLX--4bit-brightgreen" />
+  </a>
+  <a href="https://huggingface.co/brevitech/molmo3-4b-gguf">
+    <img alt="Brevitech GGUF Q4_K_M" src="https://img.shields.io/badge/%F0%9F%A4%97%20brevitech-GGUF--Q4__K__M-informational" />
+  </a>
+</p>
 
 Built over [`allenai/Molmo3-4B`](https://huggingface.co/allenai/Molmo3-4B) by Allen Institute for AI (Ai2) under Apache-2.0 weights — a lightweight, localhost-only GUI workbench (`http://127.0.0.1:7860`) for running Molmo3-4B interactively on consumer hardware.
 
