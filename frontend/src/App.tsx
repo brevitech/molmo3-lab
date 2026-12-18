@@ -2,7 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import { ModelDialog } from "./components/ModelDialog";
 import { OverlayViewport } from "./components/OverlayViewport";
-import type { CapabilityMatrix, CapabilityMode, HardwareInfo, InferResult, ModelStatus } from "./types";
+import type {
+  CapabilityMatrix,
+  CapabilityMode,
+  DepthMapPayload,
+  DistanceMeasurement,
+  HardwareInfo,
+  InferResult,
+  ModelStatus,
+} from "./types";
 
 interface ModeSpec {
   id: CapabilityMode;
@@ -70,6 +78,7 @@ export function App() {
   const [hardware, setHardware] = useState<HardwareInfo | null>(null);
   const [models, setModels] = useState<ModelStatus[]>([]);
   const [loadedModelId, setLoadedModelId] = useState<string | null>(null);
+  const [depthModelId, setDepthModelId] = useState<string | null>(null);
   const [activeBackend, setActiveBackend] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<CapabilityMatrix | null>(null);
   const [offlineMode, setOfflineMode] = useState(false);
@@ -81,14 +90,26 @@ export function App() {
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [isVideo, setIsVideo] = useState(false);
 
-  // Video sampling parameters (used in Video mode)
+  // Video sampling parameters
   const [maxFrames, setMaxFrames] = useState<number>(6);
   const [maxFps, setMaxFps] = useState<number>(1.0);
   const [maxTokens, setMaxTokens] = useState<number>(384);
 
+  // Depth Anything sidecar & 3D ruler state
+  const [depthMap, setDepthMap] = useState<DepthMapPayload | null>(null);
+  const [measurement, setMeasurement] = useState<DistanceMeasurement | null>(null);
+  const [rulerMode, setRulerMode] = useState(false);
+  const [rulerDraftPoint, setRulerDraftPoint] = useState<{ x_norm: number; y_norm: number } | null>(null);
+  const [objA, setObjA] = useState("mug");
+  const [objB, setObjB] = useState("laptop");
+  const [hfovDeg, setHfovDeg] = useState(60);
+  const [autoFov, setAutoFov] = useState(true);
+  const [depthBusy, setDepthBusy] = useState(false);
+
   const [showPoints, setShowPoints] = useState(true);
   const [showMasks, setShowMasks] = useState(true);
   const [showBoxes3D, setShowBoxes3D] = useState(true);
+  const [showDepth, setShowDepth] = useState(true);
   const [outputTab, setOutputTab] = useState<"parsed" | "raw">("parsed");
   const [copied, setCopied] = useState(false);
 
@@ -101,6 +122,7 @@ export function App() {
     setHardware(sys.hardware);
     setModels(mod.models);
     setLoadedModelId(hlth.loaded_model_id);
+    setDepthModelId(hlth.depth_model_id);
     setActiveBackend(hlth.active_backend);
     setCapabilities(hlth.capabilities);
     setOfflineMode(hlth.offline_mode);
@@ -117,6 +139,9 @@ export function App() {
     setMediaUrl(URL.createObjectURL(file));
     setIsVideo(vid);
     setResult(null);
+    setDepthMap(null);
+    setMeasurement(null);
+    setRulerDraftPoint(null);
     setError(null);
     if (vid && mode !== "video") {
       setMode("video");
@@ -131,6 +156,10 @@ export function App() {
     setMode(next);
     const spec = MODE_SPECS.find((m) => m.id === next);
     if (spec) setPrompt(spec.samplePrompt);
+    if (next !== "spatial_3d") {
+      setRulerMode(false);
+      setRulerDraftPoint(null);
+    }
   };
 
   const handleRun = async () => {
@@ -158,6 +187,86 @@ export function App() {
     }
   };
 
+  const handleGenerateDepth = async () => {
+    if (!selectedFile || isVideo) {
+      setError("Upload an image first to generate a metric depth map.");
+      return;
+    }
+    setDepthBusy(true);
+    setError(null);
+    try {
+      const d = await api.depthMap(selectedFile);
+      setDepthMap(d);
+      setShowDepth(true);
+      await refreshState();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDepthBusy(false);
+    }
+  };
+
+  const handleRulerClick = async (x_norm: number, y_norm: number) => {
+    if (!selectedFile || isVideo) return;
+    if (!rulerDraftPoint) {
+      setRulerDraftPoint({ x_norm, y_norm });
+      return;
+    }
+    const p1 = rulerDraftPoint;
+    setRulerDraftPoint(null);
+    setDepthBusy(true);
+    setError(null);
+    try {
+      const res = await api.depthMeasure({
+        file: selectedFile,
+        x1: p1.x_norm,
+        y1: p1.y_norm,
+        x2: x_norm,
+        y2: y_norm,
+        hfovDeg,
+        autoFov: false,
+      });
+      setDepthMap(res.depth);
+      setMeasurement(res.measurement);
+      setShowDepth(true);
+      await refreshState();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDepthBusy(false);
+    }
+  };
+
+  const handleMeasureObjects = async () => {
+    if (!selectedFile || isVideo) {
+      setError("Upload an image first to measure object distance.");
+      return;
+    }
+    if (!objA.trim() || !objB.trim()) {
+      setError("Enter both Object A and Object B labels.");
+      return;
+    }
+    setDepthBusy(true);
+    setError(null);
+    try {
+      const res = await api.depthMeasure({
+        file: selectedFile,
+        labelA: objA.trim(),
+        labelB: objB.trim(),
+        hfovDeg,
+        autoFov,
+      });
+      setDepthMap(res.depth);
+      setMeasurement(res.measurement);
+      setShowDepth(true);
+      await refreshState();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDepthBusy(false);
+    }
+  };
+
   const toggleOffline = async () => {
     try {
       const res = await api.setOffline(!offlineMode);
@@ -168,9 +277,11 @@ export function App() {
   };
 
   const copyResult = async () => {
-    if (!result) return;
+    if (!result && !measurement) return;
     await navigator.clipboard.writeText(
-      outputTab === "raw" ? JSON.stringify(result, null, 2) : result.display_text,
+      outputTab === "raw"
+        ? JSON.stringify({ result, measurement }, null, 2)
+        : result?.display_text ?? "",
     );
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -203,7 +314,7 @@ export function App() {
               MOLMO3 LAB <span className="brand-sep">/</span>{" "}
               <span className="brand-sub">Explore Visual Intelligence</span>
             </h1>
-            <p>Sovereign local multimodal inference · 2D grounding · segmentation · 3D spatial</p>
+            <p>Sovereign local multimodal inference · 2D grounding · segmentation · metric depth</p>
           </div>
         </div>
 
@@ -216,7 +327,10 @@ export function App() {
           )}
           <span className={`pill mono ${loadedModelId ? "ok" : "warn"}`}>
             <span className={`led ${loadedModelId ? "on" : ""}`} aria-hidden="true" />
-            {loadedModelId ? `${loadedModelId} (${activeBackend})` : "Model Unloaded"}
+            {loadedModelId ? `${loadedModelId} (${activeBackend})` : "VLM Unloaded"}
+          </span>
+          <span className={`pill mono ${depthModelId ? "ok" : ""}`}>
+            {depthModelId ? "Depth ONNX Ready" : "Depth Idle"}
           </span>
           <button type="button" className={`pill-btn ${offlineMode ? "ok" : ""}`} onClick={toggleOffline}>
             {offlineMode ? "Offline Lock: ON" : "Offline Lock: OFF"}
@@ -264,6 +378,11 @@ export function App() {
             <button type="button" className="btn-subtle" onClick={() => fileInputRef.current?.click()}>
               {mode === "video" ? "Upload Video" : "Upload Image / Video"}
             </button>
+            {!isVideo && selectedFile && (
+              <button type="button" className="btn-subtle" disabled={depthBusy} onClick={handleGenerateDepth}>
+                {depthBusy ? "Estimating Depth..." : "Depth Map"}
+              </button>
+            )}
             {selectedFile && (
               <button
                 type="button"
@@ -274,6 +393,9 @@ export function App() {
                   setMediaUrl(null);
                   setIsVideo(false);
                   setResult(null);
+                  setDepthMap(null);
+                  setMeasurement(null);
+                  setRulerDraftPoint(null);
                 }}
               >
                 Clear
@@ -286,10 +408,16 @@ export function App() {
                 {mode === "video" || isVideo ? "Tracks" : "Points"}
               </label>
               {mode !== "video" && !isVideo && (
-                <label>
-                  <input type="checkbox" checked={showMasks} onChange={(e) => setShowMasks(e.target.checked)} />
-                  Masks
-                </label>
+                <>
+                  <label>
+                    <input type="checkbox" checked={showMasks} onChange={(e) => setShowMasks(e.target.checked)} />
+                    Masks
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={showDepth} onChange={(e) => setShowDepth(e.target.checked)} />
+                    Depth
+                  </label>
+                </>
               )}
               <label>
                 <input type="checkbox" checked={showBoxes3D} onChange={(e) => setShowBoxes3D(e.target.checked)} />
@@ -297,6 +425,54 @@ export function App() {
               </label>
             </div>
           </div>
+
+          {mode === "spatial_3d" && !isVideo && (
+            <div className="ruler-bar" aria-label="Depth Anything 3D ruler controls">
+              <button
+                type="button"
+                className={`btn-subtle ${rulerMode ? "active-toggle" : ""}`}
+                onClick={() => {
+                  setRulerMode(!rulerMode);
+                  setRulerDraftPoint(null);
+                }}
+              >
+                {rulerMode ? "2-Point Ruler: ON" : "2-Point Ruler"}
+              </button>
+              <input
+                className="ruler-input"
+                value={objA}
+                onChange={(e) => setObjA(e.target.value)}
+                placeholder="Object A (e.g. mug)"
+                aria-label="Object A"
+              />
+              <span className="dim">↔</span>
+              <input
+                className="ruler-input"
+                value={objB}
+                onChange={(e) => setObjB(e.target.value)}
+                placeholder="Object B (e.g. laptop)"
+                aria-label="Object B"
+              />
+              <label className="fov-ctl mono">
+                FOV°
+                <input
+                  type="number"
+                  min={20}
+                  max={140}
+                  value={hfovDeg}
+                  onChange={(e) => setHfovDeg(Number(e.target.value))}
+                  disabled={autoFov}
+                />
+              </label>
+              <label className="fov-chk">
+                <input type="checkbox" checked={autoFov} onChange={(e) => setAutoFov(e.target.checked)} />
+                Auto FOV
+              </label>
+              <button type="button" className="btn-subtle" disabled={depthBusy || !selectedFile} onClick={handleMeasureObjects}>
+                Measure A ↔ B
+              </button>
+            </div>
+          )}
 
           {(mode === "video" || isVideo) && (
             <div className="video-controls" aria-label="Video sampling parameters">
@@ -337,9 +513,15 @@ export function App() {
             fileName={selectedFile?.name ?? null}
             isVideo={isVideo}
             result={result}
+            depthMap={depthMap}
+            measurement={measurement}
             showPoints={showPoints}
             showMasks={showMasks}
             showBoxes3D={showBoxes3D}
+            showDepth={showDepth}
+            rulerMode={rulerMode}
+            rulerDraftPoint={rulerDraftPoint}
+            onRulerClick={handleRulerClick}
             onFileSelected={handleFile}
           />
         </section>
@@ -384,7 +566,7 @@ export function App() {
               {running ? "Inferring..." : "Run Inference"}
             </button>
             <span className="shortcut mono">⌘/Ctrl + Enter</span>
-            {running && <progress aria-label="Running local inference" />}
+            {(running || depthBusy) && <progress aria-label="Running local inference" />}
           </div>
 
           {error && <div className="error-banner">{error}</div>}
@@ -406,7 +588,7 @@ export function App() {
                 Raw JSON
               </button>
             </div>
-            {result && (
+            {(result || measurement) && (
               <button type="button" className="btn-subtle" onClick={copyResult}>
                 {copied ? "Copied" : "Copy"}
               </button>
@@ -414,7 +596,31 @@ export function App() {
           </div>
 
           <div className="output-scroll">
-            {!result ? (
+            {measurement && (
+              <div className="measure-card">
+                <div className="card-kicker">3D OBJECT-TO-OBJECT ESTIMATE (MOLMO3 × DEPTH ANYTHING)</div>
+                <div className="measure-hero mono">~{measurement.distance_m.toFixed(2)} m</div>
+                <div className="measure-meta mono">
+                  <span>
+                    {measurement.label_a}: Z={measurement.z1_m.toFixed(2)}m
+                  </span>
+                  <span>
+                    {measurement.label_b}: Z={measurement.z2_m.toFixed(2)}m
+                  </span>
+                  <span>
+                    Δ=({measurement.dx_m.toFixed(2)}, {measurement.dy_m.toFixed(2)}, {measurement.dz_m.toFixed(2)}) m
+                  </span>
+                  <span>
+                    FOV={measurement.hfov_deg}° ({measurement.fov_source})
+                  </span>
+                </div>
+                <div className="measure-note">
+                  Monocular indoor metric estimate (Hypersim scale). Uncalibrated camera FOV affects lateral ΔX/ΔY scale.
+                </div>
+              </div>
+            )}
+
+            {!result && !measurement ? (
               <div className="cap-grid-card">
                 <div className="cap-title">VALIDATED ENGINE CAPABILITIES</div>
                 <div className="cap-grid">
@@ -431,8 +637,8 @@ export function App() {
                     <span>Image-mode RGBA mask overlays</span>
                   </div>
                   <div className="cap-item">
-                    <strong>Spatial 3D</strong>
-                    <span>Depth, normals, FOV &amp; 3D boxes</span>
+                    <strong>Metric Depth &amp; 3D Ruler</strong>
+                    <span>Depth Anything ONNX + Molmo3 distance</span>
                   </div>
                   <div className="cap-item">
                     <strong>Video Frames</strong>
@@ -441,94 +647,96 @@ export function App() {
                 </div>
               </div>
             ) : outputTab === "raw" ? (
-              <pre className="raw-json mono">{JSON.stringify(result, null, 2)}</pre>
+              <pre className="raw-json mono">{JSON.stringify({ result, measurement }, null, 2)}</pre>
             ) : (
-              <>
-                <div className="answer-card">
-                  <div className="card-kicker">RESPONSE</div>
-                  <p>{result.display_text}</p>
-                </div>
-
-                {hasStructured && (
-                  <div className="struct-card">
-                    <div className="card-kicker">STRUCTURED DETECTIONS</div>
-                    <div className="struct-grid">
-                      {result.points.map((p, i) => (
-                        <div className="struct-item" key={`sp-${i}`}>
-                          <span className="tag-badge pt">POINT</span>
-                          <strong>{p.label}</strong>
-                          <div className="mono">
-                            ({Math.round(p.x)}, {Math.round(p.y)}) px
-                          </div>
-                          <div className="mono dim">
-                            norm ({p.x_norm?.toFixed(3)}, {p.y_norm?.toFixed(3)})
-                          </div>
-                        </div>
-                      ))}
-                      {result.masks.map((m, i) => (
-                        <div className="struct-item" key={`sm-${i}`}>
-                          <span className="tag-badge seg">MASK</span>
-                          <strong>{m.label}</strong>
-                          <div className="mono">{m.area_px.toLocaleString()} px</div>
-                          <div className="mono dim">{m.size ? `${m.size[1]}×${m.size[0]}` : ""}</div>
-                        </div>
-                      ))}
-                      {result.points_3d.map((p, i) => (
-                        <div className="struct-item" key={`s3-${i}`}>
-                          <span className="tag-badge sp3">DEPTH</span>
-                          <strong>{p.label ?? "3D Point"}</strong>
-                          <div className="mono">{p.depth_m >= 0 ? `${p.depth_m.toFixed(2)} m` : "non-metric"}</div>
-                          <div className="mono dim">
-                            ({Math.round(p.x)}, {Math.round(p.y)}) px
-                          </div>
-                        </div>
-                      ))}
-                      {result.boxes_3d.map((b, i) => (
-                        <div className="struct-item" key={`sb-${i}`}>
-                          <span className="tag-badge sp3">3D BOX</span>
-                          <strong>{b.label ?? `Object ${i + 1}`}</strong>
-                          <div className="mono">{b.depth_m != null ? `${b.depth_m.toFixed(2)} m` : "n/a"}</div>
-                          <div className="mono dim">
-                            {b.size ? `${b.size.map((v) => v.toFixed(2)).join(" × ")} m` : "n/a"}
-                          </div>
-                        </div>
-                      ))}
-                      {result.normals.map((n, i) => (
-                        <div className="struct-item" key={`sn-${i}`}>
-                          <span className="tag-badge sp3">NORMAL</span>
-                          <strong>{n.label ?? "Surface"}</strong>
-                          <div className="mono">
-                            {n.nx != null
-                              ? `(${n.nx.toFixed(2)}, ${n.ny?.toFixed(2)}, ${n.nz?.toFixed(2)})`
-                              : "unattainable"}
-                          </div>
-                        </div>
-                      ))}
-                      {result.camera.map((c, i) => (
-                        <div className="struct-item" key={`sc-${i}`}>
-                          <span className="tag-badge sp3">CAMERA</span>
-                          <strong>Field of View</strong>
-                          <div className="mono">
-                            H {c.hfov.toFixed(1)}° · V {c.vfov.toFixed(1)}°
-                          </div>
-                        </div>
-                      ))}
-                      {result.video_tracks.map((t, i) => (
-                        <div className="struct-item" key={`vt-${i}`}>
-                          <span className="tag-badge vid">TRACK</span>
-                          <strong>
-                            {t.object_id != null ? `#${t.object_id} ` : ""}
-                            {t.label ?? "target"}
-                          </strong>
-                          <div className="mono">
-                            t={t.time != null ? `${t.time.toFixed(1)}s` : "—"} · ({Math.round(t.x)}, {Math.round(t.y)})
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+              result && (
+                <>
+                  <div className="answer-card">
+                    <div className="card-kicker">RESPONSE</div>
+                    <p>{result.display_text}</p>
                   </div>
-                )}
-              </>
+
+                  {hasStructured && (
+                    <div className="struct-card">
+                      <div className="card-kicker">STRUCTURED DETECTIONS</div>
+                      <div className="struct-grid">
+                        {result.points.map((p, i) => (
+                          <div className="struct-item" key={`sp-${i}`}>
+                            <span className="tag-badge pt">POINT</span>
+                            <strong>{p.label}</strong>
+                            <div className="mono">
+                              ({Math.round(p.x)}, {Math.round(p.y)}) px
+                            </div>
+                            <div className="mono dim">
+                              norm ({p.x_norm?.toFixed(3)}, {p.y_norm?.toFixed(3)})
+                            </div>
+                          </div>
+                        ))}
+                        {result.masks.map((m, i) => (
+                          <div className="struct-item" key={`sm-${i}`}>
+                            <span className="tag-badge seg">MASK</span>
+                            <strong>{m.label}</strong>
+                            <div className="mono">{m.area_px.toLocaleString()} px</div>
+                            <div className="mono dim">{m.size ? `${m.size[1]}×${m.size[0]}` : ""}</div>
+                          </div>
+                        ))}
+                        {result.points_3d.map((p, i) => (
+                          <div className="struct-item" key={`s3-${i}`}>
+                            <span className="tag-badge sp3">DEPTH</span>
+                            <strong>{p.label ?? "3D Point"}</strong>
+                            <div className="mono">{p.depth_m >= 0 ? `${p.depth_m.toFixed(2)} m` : "non-metric"}</div>
+                            <div className="mono dim">
+                              ({Math.round(p.x)}, {Math.round(p.y)}) px
+                            </div>
+                          </div>
+                        ))}
+                        {result.boxes_3d.map((b, i) => (
+                          <div className="struct-item" key={`sb-${i}`}>
+                            <span className="tag-badge sp3">3D BOX</span>
+                            <strong>{b.label ?? `Object ${i + 1}`}</strong>
+                            <div className="mono">{b.depth_m != null ? `${b.depth_m.toFixed(2)} m` : "n/a"}</div>
+                            <div className="mono dim">
+                              {b.size ? `${b.size.map((v) => v.toFixed(2)).join(" × ")} m` : "n/a"}
+                            </div>
+                          </div>
+                        ))}
+                        {result.normals.map((n, i) => (
+                          <div className="struct-item" key={`sn-${i}`}>
+                            <span className="tag-badge sp3">NORMAL</span>
+                            <strong>{n.label ?? "Surface"}</strong>
+                            <div className="mono">
+                              {n.nx != null
+                                ? `(${n.nx.toFixed(2)}, ${n.ny?.toFixed(2)}, ${n.nz?.toFixed(2)})`
+                                : "unattainable"}
+                            </div>
+                          </div>
+                        ))}
+                        {result.camera.map((c, i) => (
+                          <div className="struct-item" key={`sc-${i}`}>
+                            <span className="tag-badge sp3">CAMERA</span>
+                            <strong>Field of View</strong>
+                            <div className="mono">
+                              H {c.hfov.toFixed(1)}° · V {c.vfov.toFixed(1)}°
+                            </div>
+                          </div>
+                        ))}
+                        {result.video_tracks.map((t, i) => (
+                          <div className="struct-item" key={`vt-${i}`}>
+                            <span className="tag-badge vid">TRACK</span>
+                            <strong>
+                              {t.object_id != null ? `#${t.object_id} ` : ""}
+                              {t.label ?? "target"}
+                            </strong>
+                            <div className="mono">
+                              t={t.time != null ? `${t.time.toFixed(1)}s` : "—"} · ({Math.round(t.x)}, {Math.round(t.y)})
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )
             )}
           </div>
         </section>
@@ -545,7 +753,9 @@ export function App() {
         </div>
         <div className="hud-cell">
           <span>LATENCY</span>
-          <strong>{result ? `${result.metrics.total_ms.toFixed(0)} ms` : "—"}</strong>
+          <strong>
+            {result ? `${result.metrics.total_ms.toFixed(0)} ms` : depthMap ? `${depthMap.depth_ms.toFixed(0)} ms (depth)` : "—"}
+          </strong>
         </div>
         <div className="hud-cell">
           <span>THROUGHPUT</span>
@@ -568,6 +778,7 @@ export function App() {
         onClose={() => setDialogOpen(false)}
         models={models}
         loadedModelId={loadedModelId}
+        depthModelId={depthModelId}
         offlineMode={offlineMode}
         onRefresh={refreshState}
       />

@@ -26,7 +26,14 @@ All measurements below were recorded directly on **Apple MacBook Pro (M2 Pro, `a
 | **CPU-only** | `-ngl 0 --no-mmproj-offload` | `10,273 ms` | `~32 tok/s` | Accurate VQA + `GROUNDING picks: (363,1,2)` |
 | **Metal GPU** | `-ngl 99 --no-mmproj-offload` | `9,993 ms` | `~51 tok/s` | Accurate VQA + `GROUNDING picks: (363,1,2)` |
 
-## 3. Documented Limitations
+## 3. `DepthEngine` Sidecar (`77ukhtar/depth-anything-v2-metric-onnx`, `onnxruntime==1.32.0`)
+
+- **Model footprint on disk:** `98.9 MB` (`Depth-Anything-V2-Metric-Hypersim-Small`, `518×518` static ONNX, `max_depth=20 m`)
+- **Measured on Apple M2 Pro (`CPUExecutionProvider`):**
+  - Load time: `102.4 ms`
+  - Single-image inference (`518×518`): `332.8 ms` (`CoreMLExecutionProvider` was bypassed after measuring `21,196.5 ms` compile / `631.7 ms` inference across 80 graph partitions)
+
+## 4. Documented Limitations
 
 1. **`llama.cpp` vision projector CPU constraint:** `--no-mmproj-offload` is required in the current `molmo3-port.patch` build even when `-ngl 99` is passed for GPU text offloading.
 2. **`Q4_K_M` dense pointing variance:** `Q4_K_M` GGUF keeps grounding tensors in `F16` and passes simple pointing checks, but upstream `molmo3-port.patch` benchmarks note `4/10` picks on tight coordinate ties vs `8/10` on `Q6_K`/`Q8_0`. For Apple Silicon, `MLXBackend` preserves grounding and vision heads in `BF16`.

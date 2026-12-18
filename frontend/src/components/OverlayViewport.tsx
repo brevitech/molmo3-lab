@@ -1,14 +1,20 @@
 import { useRef, useState } from "react";
-import type { InferResult } from "../types";
+import type { DepthMapPayload, DistanceMeasurement, InferResult } from "../types";
 
 interface Props {
   mediaUrl: string | null;
   fileName: string | null;
   isVideo: boolean;
   result: InferResult | null;
+  depthMap: DepthMapPayload | null;
+  measurement: DistanceMeasurement | null;
   showPoints: boolean;
   showMasks: boolean;
   showBoxes3D: boolean;
+  showDepth: boolean;
+  rulerMode: boolean;
+  rulerDraftPoint: { x_norm: number; y_norm: number } | null;
+  onRulerClick: (x_norm: number, y_norm: number) => void;
   onFileSelected: (file: File) => void;
 }
 
@@ -23,15 +29,23 @@ export function OverlayViewport({
   fileName,
   isVideo,
   result,
+  depthMap,
+  measurement,
   showPoints,
   showMasks,
   showBoxes3D,
+  showDepth,
+  rulerMode,
+  rulerDraftPoint,
+  onRulerClick,
   onFileSelected,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const mediaWrapRef = useRef<HTMLDivElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [mediaDims, setMediaDims] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState<number>(0);
+  const [hoverDepth, setHoverDepth] = useState<number | null>(null);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -40,7 +54,35 @@ export function OverlayViewport({
     if (file) onFileSelected(file);
   };
 
-  // Match tracks nearest to current video playback time (within 0.75s)
+  const getNormalizedCoords = (e: React.PointerEvent<HTMLDivElement>): { x: number; y: number } | null => {
+    const el = mediaWrapRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const y = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+    return { x, y };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!depthMap || isVideo) {
+      setHoverDepth(null);
+      return;
+    }
+    const coords = getNormalizedCoords(e);
+    if (!coords) return;
+    const gx = Math.min(depthMap.grid_w - 1, Math.max(0, Math.round(coords.x * (depthMap.grid_w - 1))));
+    const gy = Math.min(depthMap.grid_h - 1, Math.max(0, Math.round(coords.y * (depthMap.grid_h - 1))));
+    const val = depthMap.grid_m[gy * depthMap.grid_w + gx];
+    setHoverDepth(typeof val === "number" ? val : null);
+  };
+
+  const handleStageClick = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!rulerMode || isVideo) return;
+    const coords = getNormalizedCoords(e);
+    if (coords) onRulerClick(coords.x, coords.y);
+  };
+
   const activeTracks =
     isVideo && result?.video_tracks.length
       ? result.video_tracks.filter(
@@ -58,7 +100,7 @@ export function OverlayViewport({
   return (
     <div className="stage-container">
       <div
-        className={`viewport-dropzone ${dragOver ? "drag-over" : ""}`}
+        className={`viewport-dropzone ${dragOver ? "drag-over" : ""} ${rulerMode ? "ruler-active" : ""}`}
         onDragOver={(e) => {
           e.preventDefault();
           setDragOver(true);
@@ -75,6 +117,14 @@ export function OverlayViewport({
           <div className="stage-hud-badge">
             <span className="mono">{fileName ?? "media"}</span>
             {mediaDims && <span className="mono dim">{mediaDims}</span>}
+            {hoverDepth != null && (
+              <span className="mono depth-readout">Cursor: ~{hoverDepth.toFixed(2)} m</span>
+            )}
+            {rulerMode && (
+              <span className="mono ruler-hint">
+                {rulerDraftPoint ? "Click Point B" : "Click Point A"}
+              </span>
+            )}
           </div>
         )}
 
@@ -94,7 +144,13 @@ export function OverlayViewport({
             <p>Supports PNG, JPEG, WebP, MP4, MOV · Processed strictly on 127.0.0.1</p>
           </div>
         ) : (
-          <div className="viewport-media-wrap">
+          <div
+            ref={mediaWrapRef}
+            className="viewport-media-wrap"
+            onPointerMove={handlePointerMove}
+            onPointerLeave={() => setHoverDepth(null)}
+            onPointerDown={handleStageClick}
+          >
             {isVideo ? (
               <video
                 ref={videoRef}
@@ -119,6 +175,14 @@ export function OverlayViewport({
               />
             )}
 
+            {showDepth && !isVideo && depthMap && (
+              <img
+                className="mask-layer"
+                src={depthMap.heatmap_data_url}
+                alt="Metric depth heatmap"
+              />
+            )}
+
             {showMasks &&
               !isVideo &&
               result?.masks.map((m, idx) => (
@@ -130,10 +194,10 @@ export function OverlayViewport({
                 />
               ))}
 
-            {result && (
+            {(result || measurement || rulerDraftPoint) && (
               <svg className="svg-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none">
                 {showBoxes3D &&
-                  result.boxes_3d.map((box, bIdx) => {
+                  result?.boxes_3d.map((box, bIdx) => {
                     const pts = box.corners_2d_norm;
                     if (!pts || pts.length !== 8) return null;
                     return (
@@ -155,7 +219,7 @@ export function OverlayViewport({
 
                 {showPoints &&
                   !isVideo &&
-                  result.points.map((pt, idx) => {
+                  result?.points.map((pt, idx) => {
                     const cx = (pt.x_norm ?? 0) * 1000;
                     const cy = (pt.y_norm ?? 0) * 1000;
                     return (
@@ -209,7 +273,7 @@ export function OverlayViewport({
                   })}
 
                 {showPoints &&
-                  result.points_3d.map((pt, idx) => {
+                  result?.points_3d.map((pt, idx) => {
                     const cx = (pt.x_norm ?? 0) * 1000;
                     const cy = (pt.y_norm ?? 0) * 1000;
                     return (
@@ -230,11 +294,92 @@ export function OverlayViewport({
                       </g>
                     );
                   })}
+
+                {rulerDraftPoint && (
+                  <g>
+                    <circle
+                      cx={rulerDraftPoint.x_norm * 1000}
+                      cy={rulerDraftPoint.y_norm * 1000}
+                      r="14"
+                      fill="rgba(251,191,36,0.28)"
+                      stroke="#fbbf24"
+                      strokeWidth="3"
+                    />
+                    <circle
+                      cx={rulerDraftPoint.x_norm * 1000}
+                      cy={rulerDraftPoint.y_norm * 1000}
+                      r="4"
+                      fill="#ffffff"
+                    />
+                  </g>
+                )}
+
+                {measurement && (
+                  <g>
+                    <line
+                      x1={measurement.x1_norm * 1000}
+                      y1={measurement.y1_norm * 1000}
+                      x2={measurement.x2_norm * 1000}
+                      y2={measurement.y2_norm * 1000}
+                      stroke="#fbbf24"
+                      strokeWidth="4"
+                      strokeDasharray="10 6"
+                    />
+                    <circle cx={measurement.x1_norm * 1000} cy={measurement.y1_norm * 1000} r="11" fill="#fbbf24" stroke="#090d14" strokeWidth="3" />
+                    <circle cx={measurement.x2_norm * 1000} cy={measurement.y2_norm * 1000} r="11" fill="#fbbf24" stroke="#090d14" strokeWidth="3" />
+                    <text
+                      x={measurement.x1_norm * 1000 + 16}
+                      y={measurement.y1_norm * 1000 - 12}
+                      fill="#fbbf24"
+                      stroke="#090d14"
+                      strokeWidth="5"
+                      paintOrder="stroke"
+                      fontSize="22"
+                      fontWeight="700"
+                    >
+                      {measurement.label_a} ({measurement.z1_m.toFixed(2)}m)
+                    </text>
+                    <text
+                      x={measurement.x2_norm * 1000 + 16}
+                      y={measurement.y2_norm * 1000 - 12}
+                      fill="#fbbf24"
+                      stroke="#090d14"
+                      strokeWidth="5"
+                      paintOrder="stroke"
+                      fontSize="22"
+                      fontWeight="700"
+                    >
+                      {measurement.label_b} ({measurement.z2_m.toFixed(2)}m)
+                    </text>
+                    <text
+                      x={((measurement.x1_norm + measurement.x2_norm) / 2) * 1000}
+                      y={((measurement.y1_norm + measurement.y2_norm) / 2) * 1000 - 14}
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      stroke="#090d14"
+                      strokeWidth="6"
+                      paintOrder="stroke"
+                      fontSize="28"
+                      fontWeight="700"
+                    >
+                      ~{measurement.distance_m.toFixed(2)} m
+                    </text>
+                  </g>
+                )}
               </svg>
             )}
           </div>
         )}
       </div>
+
+      {!isVideo && depthMap && (
+        <div className="depth-legend mono">
+          <span>NEAR {depthMap.min_m.toFixed(2)}m</span>
+          <div className="depth-gradient" aria-hidden="true" />
+          <span>FAR {depthMap.max_m.toFixed(2)}m</span>
+          <span className="dim">({depthMap.depth_ms.toFixed(0)} ms · {depthMap.provider})</span>
+        </div>
+      )}
 
       {isVideo && result?.frames && result.frames.length > 0 && (
         <div className="video-timeline" aria-label="Sampled video frames">

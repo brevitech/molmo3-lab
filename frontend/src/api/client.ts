@@ -1,4 +1,12 @@
-import type { CapabilityMatrix, CapabilityMode, HardwareInfo, InferResult, ModelStatus } from "../types";
+import type {
+  CapabilityMatrix,
+  CapabilityMode,
+  DepthMapPayload,
+  DistanceMeasurement,
+  HardwareInfo,
+  InferResult,
+  ModelStatus,
+} from "../types";
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -22,6 +30,8 @@ export const api = {
       offline_mode: boolean;
       active_backend: string | null;
       loaded_model_id: string | null;
+      depth_loaded: boolean;
+      depth_model_id: string | null;
       capabilities: CapabilityMatrix | null;
     }>("/api/health"),
 
@@ -30,12 +40,14 @@ export const api = {
       hardware: HardwareInfo;
       offline_mode: boolean;
       active_backend: string | null;
+      depth_loaded: boolean;
     }>("/api/system"),
 
   models: () =>
     jsonFetch<{
       models: ModelStatus[];
       loaded_model_id: string | null;
+      depth_model_id: string | null;
       active_backend: string | null;
     }>("/api/models"),
 
@@ -51,7 +63,7 @@ export const api = {
     ),
 
   loadModel: (modelId: string) =>
-    jsonFetch<{ status: string; info: Record<string, unknown>; capabilities: CapabilityMatrix }>(
+    jsonFetch<{ status: string; info: Record<string, unknown>; capabilities: CapabilityMatrix | null }>(
       "/api/models/load",
       {
         method: "POST",
@@ -60,7 +72,11 @@ export const api = {
       },
     ),
 
-  unloadModel: () => jsonFetch<{ status: string }>("/api/models/unload", { method: "POST" }),
+  unloadModel: (modelId?: string) =>
+    jsonFetch<{ status: string }>(
+      modelId ? `/api/models/unload?model_id=${encodeURIComponent(modelId)}` : "/api/models/unload",
+      { method: "POST" },
+    ),
 
   setOffline: (offline: boolean) =>
     jsonFetch<{ offline_mode: boolean }>("/api/settings/offline", {
@@ -101,5 +117,40 @@ export const api = {
     fd.append("max_tokens", String(params.maxTokens ?? 384));
     fd.append("video", params.file);
     return jsonFetch<InferResult>("/api/infer/video", { method: "POST", body: fd });
+  },
+
+  depthMap: async (file: File): Promise<DepthMapPayload> => {
+    const fd = new FormData();
+    fd.append("image", file);
+    return jsonFetch<DepthMapPayload>("/api/depth/map", { method: "POST", body: fd });
+  },
+
+  depthMeasure: async (params: {
+    file: File;
+    x1?: number;
+    y1?: number;
+    x2?: number;
+    y2?: number;
+    labelA?: string;
+    labelB?: string;
+    hfovDeg?: number;
+    autoFov?: boolean;
+  }): Promise<{ depth: DepthMapPayload; measurement: DistanceMeasurement }> => {
+    const fd = new FormData();
+    fd.append("image", params.file);
+    if (params.x1 != null && params.y1 != null && params.x2 != null && params.y2 != null) {
+      fd.append("x1", String(params.x1));
+      fd.append("y1", String(params.y1));
+      fd.append("x2", String(params.x2));
+      fd.append("y2", String(params.y2));
+    }
+    if (params.labelA) fd.append("label_a", params.labelA);
+    if (params.labelB) fd.append("label_b", params.labelB);
+    fd.append("hfov_deg", String(params.hfovDeg ?? 60));
+    fd.append("auto_fov", String(params.autoFov ?? false));
+    return jsonFetch<{ depth: DepthMapPayload; measurement: DistanceMeasurement }>(
+      "/api/depth/measure",
+      { method: "POST", body: fd },
+    );
   },
 };

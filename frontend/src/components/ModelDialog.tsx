@@ -7,11 +7,20 @@ interface Props {
   onClose: () => void;
   models: ModelStatus[];
   loadedModelId: string | null;
+  depthModelId: string | null;
   offlineMode: boolean;
   onRefresh: () => Promise<void>;
 }
 
-export function ModelDialog({ open, onClose, models, loadedModelId, offlineMode, onRefresh }: Props) {
+export function ModelDialog({
+  open,
+  onClose,
+  models,
+  loadedModelId,
+  depthModelId,
+  offlineMode,
+  onRefresh,
+}: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string>("");
@@ -91,7 +100,7 @@ export function ModelDialog({ open, onClose, models, loadedModelId, offlineMode,
       {errMsg && <div className="error-banner">{errMsg}</div>}
 
       {models.map((m) => {
-        const isLoaded = loadedModelId === m.id;
+        const isLoaded = loadedModelId === m.id || depthModelId === m.id;
         return (
           <div className="model-card" key={m.id}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
@@ -145,7 +154,7 @@ export function ModelDialog({ open, onClose, models, loadedModelId, offlineMode,
                   disabled={busyId !== null}
                   onClick={() =>
                     runAction(m.id, "Unloading model...", async () => {
-                      await api.unloadModel();
+                      await api.unloadModel(m.id);
                     })
                   }
                 >

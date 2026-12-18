@@ -135,3 +135,37 @@ export interface InferResult {
   frames?: Array<{ timestamp: number; index: number }>;
   metrics: InferMetrics;
 }
+
+export interface DepthMapPayload {
+  width: number;
+  height: number;
+  min_m: number;
+  max_m: number;
+  heatmap_data_url: string;
+  grid_w: number;
+  grid_h: number;
+  grid_m: number[];
+  depth_ms: number;
+  provider: string;
+}
+
+export interface DistanceMeasurement {
+  distance_m: number;
+  dx_m: number;
+  dy_m: number;
+  dz_m: number;
+  z1_m: number;
+  z2_m: number;
+  p1_3d: [number, number, number];
+  p2_3d: [number, number, number];
+  hfov_deg: number;
+  vfov_deg: number;
+  x1_norm: number;
+  y1_norm: number;
+  x2_norm: number;
+  y2_norm: number;
+  label_a: string;
+  label_b: string;
+  fov_source: string;
+  depth_ms: number;
+}

@@ -106,7 +106,7 @@ class ModelManager:
         downloaded = local_dir.is_dir() and not missing
 
         checksum_file = local_dir / prof.checksum_file
-        checksums_present = checksum_file.is_file()
+        checksums_present = checksum_file.is_file() or bool(prof.expected_sha256)
 
         disk_bytes = 0
         if local_dir.is_dir():
@@ -136,7 +136,7 @@ class ModelManager:
         prof = self.get_profile(model_id)
         local_dir = self.model_path(model_id)
         checksum_file = local_dir / prof.checksum_file
-        expected = parse_checksums(checksum_file)
+        expected = parse_checksums(checksum_file) if checksum_file.is_file() else dict(prof.expected_sha256)
         if not expected:
             self._verified_cache[model_id] = None
             return {
@@ -203,7 +203,7 @@ class ModelManager:
                 allow_patterns=allow_patterns,
                 max_workers=2,
             )
-            if (local_dir / prof.checksum_file).is_file():
+            if (local_dir / prof.checksum_file).is_file() or prof.expected_sha256:
                 if progress_cb:
                     progress_cb("Verifying SHA-256 checksums...")
                 res = self.verify_checksums(model_id)

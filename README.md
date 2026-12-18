@@ -30,7 +30,7 @@
 Built over [`allenai/Molmo3-4B`](https://huggingface.co/allenai/Molmo3-4B) by Allen Institute for AI (Ai2) under Apache-2.0 weights — a lightweight, localhost-only GUI workbench (`http://127.0.0.1:7860`) for running Molmo3-4B interactively on consumer hardware.
 
 - **100% Local & Private:** Runs on `127.0.0.1:7860`. Images, videos, and prompts never leave your machine.
-- **Visual Modes:** Understand (VQA/OCR), 2D Pointing, Image Segmentation, Spatial 3D, and Video Frame Tracking.
+- **Visual Modes:** Understand (VQA/OCR), 2D Pointing, Image Segmentation, Spatial 3D (with **Depth Anything V2 Metric ONNX** heatmap + 3D object-to-object ruler), and Video Frame Tracking.
 - **Auto-Ready:** Downloads & verifies weights from `brevitech` Hugging Face repos, then auto-loads on future launches.
 
 ---
@@ -104,4 +104,5 @@ git pull
   - [**Allen Institute for AI (Ai2)**](https://allenai.org/) for [`allenai/Molmo3-4B`](https://huggingface.co/allenai/Molmo3-4B) (`Apache-2.0`; see Ai2's [Model Card](https://huggingface.co/allenai/Molmo3-4B) and [Responsible Use Guidelines](https://allenai.org/responsible-use))
   - [`mlx-vlm`](https://github.com/Blaizzy/mlx-vlm) & [`VisualInference/Molmo3-4B-MLX-4bit`](https://huggingface.co/VisualInference/Molmo3-4B-MLX-4bit) (`brevitech/molmo3-4b-mlx-4bit`)
   - [`ggml-org/llama.cpp`](https://github.com/ggml-org/llama.cpp) & [`mu2solutions/Molmo3-4B-GGUF`](https://huggingface.co/mu2solutions/Molmo3-4B-GGUF) (`brevitech/molmo3-4b-gguf`)
+  - [Depth Anything V2](https://github.com/DepthAnything/DepthAnything-V2) & [`77ukhtar/depth-anything-v2-metric-onnx`](https://huggingface.co/77ukhtar/depth-anything-v2-metric-onnx) (`Apache-2.0`, indoor metric depth sidecar)
 - **License:** [**Apache 2.0**](LICENSE) — Copyright 2026 Brevitech (independent project, not affiliated with Ai2).
